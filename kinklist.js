@@ -33,24 +33,58 @@ var kinks = {};
 var inputKinks = {}
 var colors = {}
 var level = {};
+let kinkSizes = {
+    "216": "classic",
+    "288": "detailed",
+    "576": "plsno",
+    "432": "LDR",
+};
 
+var allowHashUpdate = true;
+var isHashUpdating = false;
+
+function LoadList() {
+    fileToRead = $("#listType").val() + '.txt';
+    return $.get(fileToRead, function(data) {
+        $('#Kinks').text(data);
+        var selection = inputKinks.saveSelection();
+        var kinksText = $('#Kinks').val();
+        kinks = inputKinks.parseKinksText(kinksText);
+        inputKinks.fillInputList();
+    }, 'text');
+}
+
+// Debounce function
+function debounce(func, wait, immediate) {
+    let timeout;
+    return function() {
+        const context = this,
+              args = arguments;
+        const later = function() {
+            timeout = null;
+            if (!immediate) func.apply(context, args);
+        };
+        const callNow = immediate && !timeout;
+        clearTimeout(timeout);
+        timeout = setTimeout(later, wait);
+        if (callNow) func.apply(context, args);
+    };
+}
+
+// Debounced version of updateHash with a 300ms delay
+const debouncedUpdateHash = debounce(function() {
+    location.hash = inputKinks.updateHash();
+}, 300);
 
 
 $(function(){
 
     var imgurClientId = '9db53e5936cd02f';
 
-    $("#listType").change(function() {
-        fileToRead = $("#listType").val() + '.txt';
-        $.get(fileToRead, function(data) {
-            $('#Kinks').text(data);
-            var selection = inputKinks.saveSelection();
-            var kinksText = $('#Kinks').val();
-            kinks = inputKinks.parseKinksText(kinksText);
-            inputKinks.fillInputList();
-        }, 'text');
+    // Force loading the default item
+    LoadList();
 
-    }); 
+    $("#listType").change(LoadList);
     
     inputKinks = {
         $columns: [],
@@ -160,9 +194,12 @@ $(function(){
             }
             inputKinks.placeCategories($categories);
 
-            // Make things update hash
+            // Make things update hash (event binding)
             $('#InputList').find('button.choice').on('click', function(){
-                location.hash = inputKinks.updateHash();
+                if (allowHashUpdate) {
+                    //location.hash = inputKinks.updateHash();
+                    debouncedUpdateHash();
+                }
             });
         },
         init: function(){
@@ -193,7 +230,8 @@ $(function(){
 
             })();
         },
-        hashChars: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.=+*^!@",
+        //hashChars: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.=+*^!@",
+        hashChars: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
         maxPow: function(base, maxVal) {
             var maxPow = 1;
             for(var pow = 1; Math.pow(base, pow) <= maxVal; pow++){
@@ -245,7 +283,7 @@ $(function(){
 
             context.font = "bold 24px Arial";
             context.fillStyle = '#000000';
-            context.fillText('Kinklist 1.1 ' + username, 5, 25);
+            context.fillText('Kinklist 1.2 ' + username, 5, 25);
 
             inputKinks.drawLegend(context);
             return { context: context, canvas: canvas };
@@ -525,19 +563,51 @@ $(function(){
                 if(!lvlInt) lvlInt = 0;
                 hashValues.push(lvlInt);
             });
+            console.log("updateHash count:", hashValues.length); // Logs the number of hash values
+            console.log("object...", Object.keys(colors).length); // Logs the hash values object
             return inputKinks.encode(Object.keys(colors).length, hashValues);
         },
-        parseHash: function(){
-            var hash = location.hash.substring(1);
-            if(hash.length < 10) return;
 
-            var values = inputKinks.decode(Object.keys(colors).length, hash);
-            var valueIndex = 0;
+        applySaveToList: function (values) {
+            let valueIndex = 0;
             $('#InputList .choices').each(function(){
-                var $this = $(this);
-                var value = values[valueIndex++];
-                $this.children().eq(value).addClass('selected');
+                let value = values[valueIndex++];
+                $(this).children().eq(value).addClass('selected');
             });
+        },
+        parseHash: function(){
+            if (isHashUpdating) return; // Prevent re-entrant calls
+            isHashUpdating = true;
+        
+            let hash = location.hash.substring(1);
+            if(hash.length < 10) {
+                isHashUpdating = false;
+                return;
+            }
+        
+            let values = inputKinks.decode(Object.keys(colors).length, hash);
+            console.log("Decoded Values:", values); // Logs the decoded values array
+            // select correct kink list
+            const kinkListHashOption = kinkSizes[values.length.toString()]
+            console.log(`kinkListHashOption for values.length (${values.length}):`, kinkListHashOption); // Logs the selected kink list option based on values length
+            if (kinkListHashOption === undefined) {
+                this.applySaveToList(values);
+                isHashUpdating = false;
+                return;
+            }
+
+            let $listType = $('#listType');
+            console.log("Selected List Type Before Setting:", $listType.val()); // Logs the current value before setting
+
+            // This does not trigger the onChange event on #listType, doing it manually
+            $listType.val(kinkListHashOption);
+            console.log("Selected List Type After Setting:", $listType.val()); // Logs the new value after setting
+
+            LoadList().then(function() {
+                inputKinks.applySaveToList(values);
+                isHashUpdating = false;
+            });
+            isHashUpdating = false;
         },
         saveSelection: function(){
             var selection = [];
@@ -574,11 +644,13 @@ $(function(){
             return KinksText;
         },
         restoreSavedSelection: function(selection){
+            allowHashUpdate = false;
             setTimeout(function(){
                 for(var i = 0; i < selection.length; i++){
                     var selector = selection[i];
                     $(selector).addClass('selected');
                 }
+                allowHashUpdate = true;
                 location.hash = inputKinks.updateHash();
             }, 300);
         },
