@@ -417,7 +417,7 @@ $(function(){
                 }
             }
 
-            //return $(canvas).insertBefore($('#InputList'));
+            $(canvas).insertBefore($('#InputList'));
 
             // Send canvas to imgur
             $.ajax({
